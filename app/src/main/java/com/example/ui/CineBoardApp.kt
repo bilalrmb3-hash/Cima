@@ -751,8 +751,8 @@ private fun MainContent(
             onPlayDirectUrl = { url, subUrl, extraSubs ->
                 playerSourceViewModel.startDirectUrl(target, url, subUrl, extraSubs)
             },
-            onPlayLocalFile = { uri, name, subUri ->
-                playerSourceViewModel.startLocalFile(target, uri, name, subUri)
+            onPlayLocalFile = { uri, name, subUri, extraSubs ->
+                playerSourceViewModel.startLocalFile(target, uri, name, subUri, extraSubs)
             },
             onDismiss = { playerSourceViewModel.dismissSourcePicker() }
         )

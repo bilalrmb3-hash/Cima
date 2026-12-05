@@ -31,8 +31,28 @@ data class SubtitleTrackItem(
     val id: String,
     val url: String,
     val lang: String,
-    val label: String
+    val label: String,
+    val format: String? = null
 )
+
+fun isArabicLanguageCode(lang: String?): Boolean {
+    val clean = lang?.trim()?.lowercase().orEmpty()
+    return clean == "ar" ||
+        clean == "ara" ||
+        clean == "arb" ||
+        clean == "arabic" ||
+        clean.startsWith("ar-") ||
+        clean.startsWith("ar_")
+}
+
+fun isEnglishLanguageCode(lang: String?): Boolean {
+    val clean = lang?.trim()?.lowercase().orEmpty()
+    return clean == "en" ||
+        clean == "eng" ||
+        clean == "english" ||
+        clean.startsWith("en-") ||
+        clean.startsWith("en_")
+}
 
 enum class StreamSourceType {
     ADDON_HTTP,
@@ -51,6 +71,7 @@ data class PlayableStream(
     val headers: Map<String, String> = emptyMap(),
     val subtitles: List<SubtitleTrackItem> = emptyList(),
     val qualityScore: Int = 0,
+    val languageScore: Int = 0,
     val externalUrl: String? = null,
     val isTorrentOnly: Boolean = false
 ) {

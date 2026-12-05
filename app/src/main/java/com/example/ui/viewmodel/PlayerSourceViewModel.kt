@@ -67,9 +67,16 @@ class PlayerSourceViewModel(
 
     private var fetchJob: Job? = null
 
+    init {
+        viewModelScope.launch {
+            addonRepository.ensureDefaultSubtitlesAddonSeeded()
+        }
+    }
+
     fun onPlayRequested(target: PlaybackTarget) {
         fetchJob?.cancel()
         fetchJob = viewModelScope.launch {
+            addonRepository.ensureDefaultSubtitlesAddonSeeded()
             val currentAddons = addonRepository.installedAddonsFlow.first()
             val hasEnabledStreamAddon = currentAddons.any {
                 it.enabled && it.supportsType(target.mediaType) && it.supportsResource("stream")
@@ -77,8 +84,8 @@ class PlayerSourceViewModel(
 
             if (!hasEnabledStreamAddon) {
                 _autoPlayTarget.value = null
-                _streamFetchState.value = UiState.Success(AddonStreamFetchResult())
                 _sourcePickerTarget.value = target
+                fetchStreamsFor(target)
                 return@launch
             }
 
@@ -225,7 +232,8 @@ class PlayerSourceViewModel(
         target: PlaybackTarget,
         videoUri: Uri,
         displayName: String,
-        subtitleUri: Uri?
+        subtitleUri: Uri?,
+        extraSubtitles: List<SubtitleTrackItem> = emptyList()
     ) {
         val stream = PlayableStream(
             id = "local_${videoUri.toString().hashCode()}",
@@ -241,6 +249,7 @@ class PlayerSourceViewModel(
             target = target,
             stream = stream,
             availableStreams = listOf(stream),
+            extraSubtitles = extraSubtitles,
             localSubtitleUri = subtitleUri
         )
     }

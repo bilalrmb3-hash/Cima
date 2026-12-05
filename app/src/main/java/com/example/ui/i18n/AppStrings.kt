@@ -166,6 +166,7 @@ data class AppStrings(
     val playerErrorTitle: String,
     val markWatchedAction: String,
     val externalSubtitleOption: String,
+    val noSubtitlesFoundHint: String,
     val localProgressSavedHint: String,
 
     val preparingAutoPlayTitle: String,
@@ -176,6 +177,8 @@ data class AppStrings(
     val otherSourcesOption: String,
     val installAddonOneTimeHint: String,
     val switchStreamTitle: String,
+    val autoArabicSubsActiveFormat: String,
+    val autoSubtitlesReadyHint: String,
 
     val genreMap: Map<String, String>
 ) {
@@ -351,6 +354,7 @@ val ArabicStrings = AppStrings(
     playerErrorTitle = "تعذر تشغيل مصدر الفيديو",
     markWatchedAction = "تعليم كمشاهَد",
     externalSubtitleOption = "ملف ترجمة من الجهاز",
+    noSubtitlesFoundHint = "لم يتم العثور على ملفات ترجمة تلقائية لهذا العمل؛ يمكنك إرفاق ملف ترجمة من الجهاز أو تجربة مصدر آخر.",
     localProgressSavedHint = "موضع التوقف محفوظ محلياً على جهازك فقط",
 
     preparingAutoPlayTitle = "جاري تشغيل أعلى جودة",
@@ -361,6 +365,8 @@ val ArabicStrings = AppStrings(
     otherSourcesOption = "خيارات أخرى (ملف محلي أو رابط)",
     installAddonOneTimeHint = "ثبّت أي إضافة Stremio مرة واحدة فقط، وسيتم تشغيل جميع الأفلام والحلقات تلقائياً بأعلى جودة عند الضغط على التشغيل.",
     switchStreamTitle = "تبديل مصدر البث",
+    autoArabicSubsActiveFormat = "ترجمة عربية تلقائية متاحة (%d)",
+    autoSubtitlesReadyHint = "الترجمة التلقائية مفعّلة (OpenSubtitles v3)",
 
     genreMap = mapOf(
         "Action" to "أكشن",
@@ -543,6 +549,7 @@ val EnglishStrings = AppStrings(
     playerErrorTitle = "Unable to play video source",
     markWatchedAction = "Mark Watched",
     externalSubtitleOption = "Pick Subtitle File",
+    noSubtitlesFoundHint = "No subtitles found for this source yet. Attach a local subtitle file or try switching sources.",
     localProgressSavedHint = "Stop position is saved locally on this device only",
 
     preparingAutoPlayTitle = "Starting Highest Quality",
@@ -553,6 +560,8 @@ val EnglishStrings = AppStrings(
     otherSourcesOption = "Other Options (Local File or Direct URL)",
     installAddonOneTimeHint = "Connect any Stremio addon once, and movies & episodes will play automatically in highest quality with one tap.",
     switchStreamTitle = "Switch Stream Source",
+    autoArabicSubsActiveFormat = "Auto Arabic subtitles ready (%d)",
+    autoSubtitlesReadyHint = "Automatic subtitles active (OpenSubtitles v3)",
 
     genreMap = emptyMap()
 )

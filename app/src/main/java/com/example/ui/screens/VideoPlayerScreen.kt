@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.graphics.Color as AndroidColor
+import android.graphics.Typeface
 import android.net.Uri
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
@@ -109,15 +111,20 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import com.example.data.addons.ActivePlaybackSession
+import com.example.data.addons.CachedSubtitleTrack
 import com.example.data.addons.PlayableStream
-import com.example.data.addons.SubtitleTrackItem
+import com.example.data.addons.SubtitleCacheHelper
+import com.example.data.addons.isArabicLanguageCode
+import com.example.data.addons.isEnglishLanguageCode
 import com.example.data.player.PlaybackBookmark
 import com.example.data.player.formatDurationMs
 import com.example.ui.i18n.LocalStrings
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -163,6 +170,7 @@ fun VideoPlayerScreen(
     var audioOptions by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
     var isAutoQuality by remember { mutableStateOf(true) }
     var isSubtitlesOff by remember { mutableStateOf(false) }
+    var hasUserToggledSubtitle by remember(session) { mutableStateOf(false) }
 
     var customLocalSubtitleUri by remember(session) { mutableStateOf(session.localSubtitleUri) }
     var showStartOverBanner by remember(session) {
@@ -177,6 +185,10 @@ fun VideoPlayerScreen(
                 .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
                 .setMaxVideoBitrate(Int.MAX_VALUE)
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                .setPreferredAudioLanguages("ar", "ara", "arb", "en", "eng", "und")
+                .setPreferredTextLanguages("ar", "ara", "arb", "ar-SA", "ar-EG", "arabic")
+                .setSelectUndeterminedTextLanguage(false)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                 .setExceedAudioConstraintsIfNecessary(true)
                 .setAllowAudioMixedMimeTypeAdaptiveness(true)
                 .setAllowAudioMixedSampleRateAdaptiveness(true)
@@ -218,13 +230,20 @@ fun VideoPlayerScreen(
             }
     }
 
-    fun buildMediaItem(localSub: Uri?): MediaItem {
+    fun buildMediaItem(
+        localSubUri: Uri?,
+        cachedLocalSub: CachedSubtitleTrack?,
+        cachedRemoteSubs: List<CachedSubtitleTrack>
+    ): MediaItem {
+        val firstArabicIdx = cachedRemoteSubs.indexOfFirst { it.isArabic }
         val subtitleConfigs = buildList {
-            session.extraSubtitles.forEach { sub ->
-                add(buildRemoteSubtitleConfig(sub))
+            when {
+                cachedLocalSub != null -> add(buildCachedSubtitleConfig(cachedLocalSub, isPrimaryDefault = true))
+                localSubUri != null -> add(buildLocalSubtitleConfig(context, localSubUri))
             }
-            if (localSub != null) {
-                add(buildLocalSubtitleConfig(context, localSub))
+            cachedRemoteSubs.forEachIndexed { idx, sub ->
+                val isPrimaryDefault = localSubUri == null && idx == firstArabicIdx
+                add(buildCachedSubtitleConfig(sub, isPrimaryDefault = isPrimaryDefault))
             }
         }
         return MediaItem.Builder()
@@ -242,7 +261,18 @@ fun VideoPlayerScreen(
             }
         hasRestoredBookmark = true
         playbackError = null
-        exoPlayer.setMediaItem(buildMediaItem(customLocalSubtitleUri), resumePos)
+
+        val cachedLocal = customLocalSubtitleUri?.let { uri ->
+            SubtitleCacheHelper.normalizeLocalSubtitleToUtf8(context, uri)
+        }
+        val cachedRemote = withTimeoutOrNull(3500L) {
+            SubtitleCacheHelper.prepareCachedSubtitles(context, session.extraSubtitles)
+        }.orEmpty()
+
+        exoPlayer.setMediaItem(
+            buildMediaItem(customLocalSubtitleUri, cachedLocal, cachedRemote),
+            resumePos
+        )
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
     }
@@ -337,6 +367,45 @@ fun VideoPlayerScreen(
                 qualityOptions = parsed.videoOptions
                 audioOptions = parsed.audioOptions
                 subtitleOptions = parsed.subtitleOptions
+
+                if (!isSubtitlesOff && !hasUserToggledSubtitle) {
+                    var bestArabicGroup: androidx.media3.common.TrackGroup? = null
+                    var bestArabicIndex = -1
+                    var alreadySelectedArabic = false
+
+                    for (group in tracks.groups) {
+                        if (group.type != C.TRACK_TYPE_TEXT) continue
+                        for (i in 0 until group.length) {
+                            if (!group.isTrackSupported(i)) continue
+                            val fmt = group.getTrackFormat(i)
+                            val labelLower = fmt.label?.lowercase().orEmpty()
+                            val isArabic = isArabicLanguageCode(fmt.language) ||
+                                "arabic" in labelLower ||
+                                "العربية" in labelLower
+                            if (isArabic) {
+                                if (group.isTrackSelected(i)) {
+                                    alreadySelectedArabic = true
+                                    break
+                                }
+                                if (bestArabicGroup == null) {
+                                    bestArabicGroup = group.mediaTrackGroup
+                                    bestArabicIndex = i
+                                }
+                            }
+                        }
+                        if (alreadySelectedArabic) break
+                    }
+
+                    if (!alreadySelectedArabic && bestArabicGroup != null && bestArabicIndex >= 0) {
+                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                            .buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .setOverrideForType(
+                                TrackSelectionOverride(bestArabicGroup, listOf(bestArabicIndex))
+                            )
+                            .build()
+                    }
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -414,6 +483,21 @@ fun VideoPlayerScreen(
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
                     keepScreenOn = true
+                    subtitleView?.apply {
+                        setApplyEmbeddedStyles(false)
+                        setApplyEmbeddedFontSizes(false)
+                        setStyle(
+                            CaptionStyleCompat(
+                                AndroidColor.WHITE,
+                                AndroidColor.argb(145, 0, 0, 0),
+                                AndroidColor.TRANSPARENT,
+                                CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
+                                AndroidColor.BLACK,
+                                Typeface.DEFAULT_BOLD
+                            )
+                        )
+                        setFractionalTextSize(0.056f)
+                    }
                 }
             },
             update = { playerView ->
@@ -862,6 +946,7 @@ fun VideoPlayerScreen(
                 isOff = isSubtitlesOff,
                 onSelectOff = {
                     isSubtitlesOff = true
+                    hasUserToggledSubtitle = true
                     exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                         .build()
@@ -869,6 +954,7 @@ fun VideoPlayerScreen(
                 },
                 onSelectOption = { option ->
                     isSubtitlesOff = false
+                    hasUserToggledSubtitle = true
                     exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                         .setOverrideForType(TrackSelectionOverride(option.trackGroup, listOf(option.trackIndex)))
@@ -971,8 +1057,8 @@ private data class ParsedTrackGroups(
 @OptIn(UnstableApi::class)
 private fun parseTracks(tracks: Tracks): ParsedTrackGroups {
     val videoList = mutableListOf<VideoQualityOption>()
-    val audioList = mutableListOf<MediaTrackOption>()
-    val subList = mutableListOf<MediaTrackOption>()
+    val audioRanked = mutableListOf<Pair<Int, MediaTrackOption>>()
+    val subRanked = mutableListOf<Pair<Int, MediaTrackOption>>()
 
     tracks.groups.forEachIndexed { groupIdx, group ->
         val trackGroup = group.mediaTrackGroup
@@ -999,12 +1085,14 @@ private fun parseTracks(tracks: Tracks): ParsedTrackGroups {
                     }
                 }
                 C.TRACK_TYPE_AUDIO -> {
+                    val langDisplay = formatTrackLanguageLabel(format.language)
                     val label = listOfNotNull(
                         format.label?.takeIf { it.isNotBlank() },
-                        format.language?.takeIf { it.isNotBlank() && it != "und" }
-                    ).distinct().joinToString(" • ").ifBlank { "Audio ${audioList.size + 1}" }
-                    audioList.add(
-                        MediaTrackOption(
+                        langDisplay
+                    ).distinct().joinToString(" • ").ifBlank { "Audio ${audioRanked.size + 1}" }
+                    val rank = languagePriorityRank(format.language, format.label)
+                    audioRanked.add(
+                        rank to MediaTrackOption(
                             id = "a_${groupIdx}_$i",
                             label = label,
                             trackGroup = trackGroup,
@@ -1014,12 +1102,14 @@ private fun parseTracks(tracks: Tracks): ParsedTrackGroups {
                     )
                 }
                 C.TRACK_TYPE_TEXT -> {
+                    val langDisplay = formatTrackLanguageLabel(format.language)
                     val label = listOfNotNull(
                         format.label?.takeIf { it.isNotBlank() },
-                        format.language?.takeIf { it.isNotBlank() && it != "und" }
-                    ).distinct().joinToString(" • ").ifBlank { "Subtitle ${subList.size + 1}" }
-                    subList.add(
-                        MediaTrackOption(
+                        langDisplay
+                    ).distinct().joinToString(" • ").ifBlank { "Subtitle ${subRanked.size + 1}" }
+                    val rank = languagePriorityRank(format.language, format.label)
+                    subRanked.add(
+                        rank to MediaTrackOption(
                             id = "s_${groupIdx}_$i",
                             label = label,
                             trackGroup = trackGroup,
@@ -1038,18 +1128,49 @@ private fun parseTracks(tracks: Tracks): ParsedTrackGroups {
 
     return ParsedTrackGroups(
         videoOptions = sortedVideo,
-        audioOptions = audioList,
-        subtitleOptions = subList
+        audioOptions = audioRanked.sortedBy { it.first }.map { it.second },
+        subtitleOptions = subRanked.sortedBy { it.first }.map { it.second }
     )
 }
 
-private fun buildRemoteSubtitleConfig(sub: SubtitleTrackItem): MediaItem.SubtitleConfiguration {
-    val mimeType = detectSubtitleMimeType(sub.url, null)
-    return MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.url))
-        .setMimeType(mimeType)
+private fun languagePriorityRank(language: String?, label: String?): Int {
+    val combined = "${language.orEmpty()} ${label.orEmpty()}".lowercase()
+    return when {
+        isArabicLanguageCode(language) || "arabic" in combined || "العربية" in combined -> 0
+        isEnglishLanguageCode(language) || "english" in combined -> 1
+        "hi" == language?.lowercase() || "hin" == language?.lowercase() || "hindi" in combined -> 3
+        else -> 2
+    }
+}
+
+private fun formatTrackLanguageLabel(language: String?): String? {
+    val clean = language?.trim()?.lowercase()?.takeIf { it.isNotBlank() && it != "und" } ?: return null
+    return when {
+        isArabicLanguageCode(clean) -> "العربية"
+        isEnglishLanguageCode(clean) -> "English"
+        clean == "hi" || clean == "hin" -> "Hindi (الهندية)"
+        clean == "fr" || clean == "fra" || clean == "fre" -> "French"
+        clean == "es" || clean == "spa" -> "Spanish"
+        clean == "de" || clean == "deu" || clean == "ger" -> "German"
+        clean == "tr" || clean == "tur" -> "Turkish"
+        else -> clean.uppercase()
+    }
+}
+
+private fun buildCachedSubtitleConfig(
+    sub: CachedSubtitleTrack,
+    isPrimaryDefault: Boolean
+): MediaItem.SubtitleConfiguration {
+    val selectionFlags = when {
+        isPrimaryDefault -> C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_AUTOSELECT
+        sub.isArabic -> C.SELECTION_FLAG_AUTOSELECT
+        else -> 0
+    }
+    return MediaItem.SubtitleConfiguration.Builder(sub.fileUri)
+        .setMimeType(sub.mimeType)
         .setLanguage(sub.lang)
         .setLabel(sub.label)
-        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+        .setSelectionFlags(selectionFlags)
         .build()
 }
 
@@ -1062,12 +1183,13 @@ private fun buildLocalSubtitleConfig(context: Context, uri: Uri): MediaItem.Subt
         .build()
 }
 
-private fun detectSubtitleMimeType(urlOrPath: String, contentType: String?): String {
+private fun detectSubtitleMimeType(urlOrPath: String, contentTypeOrFormat: String?): String {
     val lower = urlOrPath.lowercase()
+    val fmt = contentTypeOrFormat?.lowercase().orEmpty()
     return when {
-        contentType?.contains("vtt") == true || ".vtt" in lower -> MimeTypes.TEXT_VTT
-        contentType?.contains("subrip") == true || ".srt" in lower -> MimeTypes.APPLICATION_SUBRIP
-        ".ass" in lower || ".ssa" in lower -> MimeTypes.TEXT_SSA
+        "vtt" in fmt || ".vtt" in lower -> MimeTypes.TEXT_VTT
+        "srt" in fmt || "subrip" in fmt || ".srt" in lower -> MimeTypes.APPLICATION_SUBRIP
+        "ass" in fmt || "ssa" in fmt || ".ass" in lower || ".ssa" in lower -> MimeTypes.TEXT_SSA
         else -> MimeTypes.APPLICATION_SUBRIP
     }
 }

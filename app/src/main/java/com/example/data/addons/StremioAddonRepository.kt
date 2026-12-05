@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -42,6 +43,7 @@ class StremioAddonRepository(
     private val moshi = Moshi.Builder().build()
     private val adapter = moshi.adapter(InstalledAddonsEnvelope::class.java)
     private val keyAddonsJson = stringPreferencesKey("installed_addons_json")
+    private val keySeededSubtitlesV1 = booleanPreferencesKey("seeded_default_subtitles_v1")
 
     val installedAddonsFlow: Flow<List<InstalledAddon>> = context.stremioAddonsStore.data
         .catch { exception ->
@@ -52,6 +54,34 @@ class StremioAddonRepository(
             }
         }
         .map { prefs -> decodeAddons(prefs[keyAddonsJson]) }
+
+    suspend fun ensureDefaultSubtitlesAddonSeeded() = withContext(Dispatchers.IO) {
+        context.stremioAddonsStore.edit { prefs ->
+            if (prefs[keySeededSubtitlesV1] == true) return@edit
+            prefs[keySeededSubtitlesV1] = true
+            val existing = decodeAddons(prefs[keyAddonsJson]).toMutableList()
+            val alreadyHasOpenSubtitles = existing.any {
+                it.id.contains("opensubtitles", ignoreCase = true) ||
+                    it.baseUrl.contains("opensubtitles", ignoreCase = true)
+            }
+            if (!alreadyHasOpenSubtitles) {
+                existing.add(
+                    InstalledAddon(
+                        id = DEFAULT_OPENSUBTITLES_ID,
+                        name = "OpenSubtitles v3",
+                        version = "1.0.0",
+                        description = "Automatic Arabic & multi-language subtitles",
+                        manifestUrl = "$OPENSUBTITLES_V3_BASE/manifest.json",
+                        baseUrl = OPENSUBTITLES_V3_BASE,
+                        resources = listOf("subtitles"),
+                        types = listOf("movie", "series"),
+                        enabled = true
+                    )
+                )
+                prefs[keyAddonsJson] = adapter.toJson(InstalledAddonsEnvelope(existing))
+            }
+        }
+    }
 
     suspend fun installAddon(rawUrl: String): Result<InstalledAddon> = withContext(Dispatchers.IO) {
         try {
@@ -117,17 +147,20 @@ class StremioAddonRepository(
         mediaType: String,
         streamId: String
     ): AddonStreamFetchResult = withContext(Dispatchers.IO) {
+        ensureDefaultSubtitlesAddonSeeded()
         val enabledAddons = installedAddonsFlow.first().filter { it.enabled && it.supportsType(mediaType) }
-        if (enabledAddons.isEmpty()) {
-            return@withContext AddonStreamFetchResult()
-        }
+        val isImdbId = streamId.startsWith("tt", ignoreCase = true)
 
         val encodedType = Uri.encode(mediaType)
-        val encodedId = Uri.encode(streamId)
+        val encodedId = Uri.encode(streamId, ":")
 
         coroutineScope {
             val streamAddons = enabledAddons.filter { it.supportsResource("stream") }
             val subtitleAddons = enabledAddons.filter { it.supportsResource("subtitles") }
+            val hasOpenSubtitlesAddon = subtitleAddons.any {
+                it.id.contains("opensubtitles", ignoreCase = true) ||
+                    it.baseUrl.contains("opensubtitles", ignoreCase = true)
+            }
 
             val streamTasks = streamAddons.map { addon ->
                 async {
@@ -158,8 +191,35 @@ class StremioAddonRepository(
                 }
             }
 
+            val openSubtitlesFallbackTask = if (isImdbId && !hasOpenSubtitlesAddon) {
+                async {
+                    try {
+                        val url = "$OPENSUBTITLES_V3_BASE/subtitles/$encodedType/$encodedId.json"
+                        val body = executeGet(url)
+                        parseSubtitles("OpenSubtitles v3", JSONObject(body))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                }
+            } else {
+                null
+            }
+
             val streamResults = streamTasks.awaitAll()
-            val subtitleResults = subtitleTasks.awaitAll().flatten()
+            var subtitleResults = subtitleTasks.awaitAll().flatten() +
+                (openSubtitlesFallbackTask?.await() ?: emptyList())
+
+            // Secondary keyless OpenSubtitles legacy fallback if v3 returned no Arabic subtitles
+            if (isImdbId && subtitleResults.none { isArabicLanguageCode(it.lang) }) {
+                val legacySubs = runCatching {
+                    val url = "$OPENSUBTITLES_V1_BASE/subtitles/$encodedType/$encodedId.json"
+                    val body = executeGet(url)
+                    parseSubtitles("OpenSubtitles", JSONObject(body))
+                }.getOrDefault(emptyList())
+                subtitleResults = subtitleResults + legacySubs
+            }
 
             val allStreams = mutableListOf<PlayableStream>()
             val failedAddons = mutableListOf<String>()
@@ -176,16 +236,25 @@ class StremioAddonRepository(
 
             val sortedStreams = allStreams.sortedWith(
                 compareByDescending<PlayableStream> { it.isDirectlyPlayable }
+                    .thenByDescending { it.languageScore }
                     .thenByDescending { it.qualityScore }
                     .thenBy { it.addonName }
             )
 
             AddonStreamFetchResult(
                 streams = sortedStreams,
-                subtitles = subtitleResults.distinctBy { it.url },
+                subtitles = prioritizeSubtitles(subtitleResults),
                 failedAddons = failedAddons
             )
         }
+    }
+
+    private fun prioritizeSubtitles(raw: List<SubtitleTrackItem>): List<SubtitleTrackItem> {
+        val unique = raw.distinctBy { it.url }
+        val arabic = unique.filter { isArabicLanguageCode(it.lang) }.take(12)
+        val english = unique.filter { !isArabicLanguageCode(it.lang) && isEnglishLanguageCode(it.lang) }.take(5)
+        val others = unique.filter { !isArabicLanguageCode(it.lang) && !isEnglishLanguageCode(it.lang) }.take(5)
+        return arabic + english + others
     }
 
     private fun executeGet(url: String): String {
@@ -245,8 +314,10 @@ class StremioAddonRepository(
                 .takeIf { it.isNotBlank() }
 
             val headers = parseHeaders(obj.optJSONObject("behaviorHints"))
-            val embeddedSubs = parseSubtitles(addonName, obj)
-            val qualityScore = detectQualityScore("$nameBadge $title ${description.orEmpty()}")
+            val embeddedSubs = prioritizeSubtitles(parseSubtitles(addonName, obj))
+            val combinedText = "$nameBadge $title ${description.orEmpty()} $directUrl"
+            val qualityScore = detectQualityScore(combinedText)
+            val languageScore = detectLanguageScore(combinedText)
 
             when {
                 directUrl.startsWith("http://", ignoreCase = true) ||
@@ -261,7 +332,8 @@ class StremioAddonRepository(
                             sourceType = StreamSourceType.ADDON_HTTP,
                             headers = headers,
                             subtitles = embeddedSubs,
-                            qualityScore = qualityScore
+                            qualityScore = qualityScore,
+                            languageScore = languageScore
                         )
                     )
                 }
@@ -276,6 +348,7 @@ class StremioAddonRepository(
                             sourceType = StreamSourceType.ADDON_EXTERNAL,
                             subtitles = embeddedSubs,
                             qualityScore = qualityScore,
+                            languageScore = languageScore,
                             externalUrl = externalUrl,
                             isTorrentOnly = infoHash.isNotBlank()
                         )
@@ -296,9 +369,16 @@ class StremioAddonRepository(
                 continue
             }
             val lang = obj.optString("lang").trim().ifBlank { "und" }
-            val label = obj.optString("label").trim().ifBlank { "$lang ($addonName)" }
+            val format = obj.optString("format").trim().takeIf { it.isNotBlank() }
+            val explicitLabel = obj.optString("label").trim()
+            val langDisplay = when {
+                isArabicLanguageCode(lang) -> "العربية"
+                isEnglishLanguageCode(lang) -> "English"
+                else -> lang.uppercase()
+            }
+            val label = explicitLabel.ifBlank { "$langDisplay • $addonName" }
             val id = obj.optString("id").trim().ifBlank { "${addonName}_${lang}_$i" }
-            list.add(SubtitleTrackItem(id = id, url = url, lang = lang, label = label))
+            list.add(SubtitleTrackItem(id = id, url = url, lang = lang, label = label, format = format))
         }
         return list
     }
@@ -355,5 +435,30 @@ class StremioAddonRepository(
         }
     }
 
+    private fun detectLanguageScore(text: String): Int {
+        val lower = text.lowercase()
+        val hasArabic = Regex("""\b(ar|ara|arabic)\b""").containsMatchIn(lower) ||
+            "عربي" in lower || "مترجم" in lower
+        val hasEnglishOrMulti = Regex("""\b(en|eng|english|multi|dual|original)\b""").containsMatchIn(lower) ||
+            "dual audio" in lower || "multi audio" in lower
+        val hasRegionalDub = Regex(
+            """\b(hi|hin|hindi|ta|tam|tamil|te|tel|telugu|ml|mal|malayalam|kn|kan|kannada|bn|ben|bengali|pa|pun|punjabi|mr|marathi|bhojpuri|urdu|dubbed|rus|russian|latino|french|ita|italian|ger|german|es|esp|spa)\b"""
+        ).containsMatchIn(lower)
+        val isLowCam = Regex("""\b(cam|hdcam|ts|hdts|telesync|camrip)\b""").containsMatchIn(lower)
+
+        var score = 0
+        if (hasArabic) score += 3000
+        if (hasEnglishOrMulti) score += 1500
+        if (hasRegionalDub && !hasEnglishOrMulti && !hasArabic) score -= 5000
+        if (isLowCam) score -= 1000
+        return score
+    }
+
     private class AddonException(val addonName: String, cause: Throwable) : Exception(cause)
+
+    private companion object {
+        const val DEFAULT_OPENSUBTITLES_ID = "org.opensubtitles.v3"
+        const val OPENSUBTITLES_V3_BASE = "https://opensubtitles-v3.strem.io"
+        const val OPENSUBTITLES_V1_BASE = "https://opensubtitles.strem.io/stremio/v1"
+    }
 }

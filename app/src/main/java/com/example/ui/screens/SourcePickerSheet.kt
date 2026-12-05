@@ -74,6 +74,7 @@ import com.example.data.addons.InstalledAddon
 import com.example.data.addons.PlayableStream
 import com.example.data.addons.PlaybackTarget
 import com.example.data.addons.SubtitleTrackItem
+import com.example.data.addons.isArabicLanguageCode
 import com.example.data.player.PlaybackBookmark
 import com.example.data.player.formatDurationMs
 import com.example.ui.i18n.LocalStrings
@@ -94,7 +95,7 @@ fun SourcePickerBottomSheet(
     onManageAddons: () -> Unit,
     onSelectAddonStream: (PlayableStream, List<SubtitleTrackItem>, List<PlayableStream>) -> Unit,
     onPlayDirectUrl: (url: String, subtitleUrl: String?, extraSubs: List<SubtitleTrackItem>) -> Unit,
-    onPlayLocalFile: (videoUri: Uri, fileName: String, subtitleUri: Uri?) -> Unit,
+    onPlayLocalFile: (videoUri: Uri, fileName: String, subtitleUri: Uri?, extraSubs: List<SubtitleTrackItem>) -> Unit,
     onDismiss: () -> Unit
 ) {
     val strings = LocalStrings.current
@@ -144,6 +145,9 @@ fun SourcePickerBottomSheet(
 
     val fetchedSubtitles = (streamFetchState as? UiState.Success)?.data?.subtitles.orEmpty()
     val enabledCount = addons.count { it.enabled }
+    val enabledStreamCount = addons.count { it.enabled && it.supportsResource("stream") }
+    val enabledSubtitleCount = addons.count { it.enabled && it.supportsResource("subtitles") }
+    val arabicSubtitleCount = fetchedSubtitles.count { isArabicLanguageCode(it.lang) }
 
     ModalBottomSheet(onDismissRequest = {
         onResetInstallState()
@@ -228,7 +232,48 @@ fun SourcePickerBottomSheet(
                 }
             }
 
-            if (enabledCount == 0) {
+            if (arabicSubtitleCount > 0 || enabledSubtitleCount > 0) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (arabicSubtitleCount > 0) {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Subtitles,
+                            contentDescription = null,
+                            tint = if (arabicSubtitleCount > 0) {
+                                MaterialTheme.colorScheme.onTertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (arabicSubtitleCount > 0) {
+                                strings.autoArabicSubsActiveFormat.format(arabicSubtitleCount)
+                            } else {
+                                strings.autoSubtitlesReadyHint
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (arabicSubtitleCount > 0) {
+                                MaterialTheme.colorScheme.onTertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                }
+            }
+
+            if (enabledStreamCount == 0) {
                 Card(
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(
@@ -505,7 +550,7 @@ fun SourcePickerBottomSheet(
                         Button(
                             onClick = {
                                 val uri = localVideoUri ?: return@Button
-                                onPlayLocalFile(uri, localVideoName ?: target.title, localSubUri)
+                                onPlayLocalFile(uri, localVideoName ?: target.title, localSubUri, fetchedSubtitles)
                             },
                             enabled = localVideoUri != null,
                             shape = RoundedCornerShape(14.dp),

@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.TrackGroup
 import com.example.data.addons.PlayableStream
@@ -122,6 +123,16 @@ fun SubtitlePickerDialog(
                             selected = !isOff && option.isSelected,
                             onClick = { onSelectOption(option) }
                         )
+                    }
+                    if (options.isEmpty()) {
+                        item(key = "sub_empty_hint") {
+                            Text(
+                                text = strings.noSubtitlesFoundHint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
                 OutlinedButton(
@@ -230,6 +241,7 @@ fun StreamSourcePickerDialog(
                         }
                         TrackOptionRow(
                             label = "$qualityBadge${stream.addonName} — ${stream.title}",
+                            subtitle = stream.description,
                             selected = stream.id == activeStreamId,
                             onClick = { onSelectStream(stream) }
                         )
@@ -253,6 +265,7 @@ fun StreamSourcePickerDialog(
 @Composable
 private fun TrackOptionRow(
     label: String,
+    subtitle: String? = null,
     selected: Boolean,
     onClick: () -> Unit
 ) {
@@ -273,17 +286,31 @@ private fun TrackOptionRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-                modifier = Modifier.weight(1f)
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
             if (selected) {
                 Spacer(Modifier.width(8.dp))
                 Icon(
