@@ -28,23 +28,31 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
+        with:
+          packages: |
+            platform-tools
+            platforms;android-36
+            platforms;android-36.1
+            build-tools;36.0.0
 
-      - name: Install Android 36 & 36.1 SDK and accept licenses
+      - name: Verify Android 36.1 SDK & licenses
         run: |
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
-          export PATH="$SDK_DIR/cmdline-tools/latest/bin:$SDK_DIR/platform-tools:$PATH"
-          if ! command -v sdkmanager >/dev/null 2>&1; then
-            SDKMGR="$(find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
-            if [ -n "$SDKMGR" ]; then
-              SDK_BIN_DIR="$(dirname "$SDKMGR")"
-              export PATH="$SDK_BIN_DIR:$PATH"
-              echo "$SDK_BIN_DIR" >> "$GITHUB_PATH"
+          SDKMGR="$(command -v sdkmanager || find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+          if [ -n "$SDKMGR" ]; then
+            (yes || true) | "$SDKMGR" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
+            if [ ! -d "$SDK_DIR/platforms/android-36.1" ]; then
+              (yes || true) | "$SDKMGR" --sdk_root="$SDK_DIR" --update || true
+              (yes || true) | "$SDKMGR" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-36" "platforms;android-36.1" "build-tools;36.0.0"
             fi
           fi
-          (yes || true) | sdkmanager --licenses >/dev/null 2>&1 || true
-          (yes || true) | sdkmanager "platform-tools" "platforms;android-36" "platforms;android-36.1" "build-tools;36.0.0"
+          if [ ! -d "$SDK_DIR/platforms/android-36.1" ]; then
+            echo "::error title=Missing Android 36.1 SDK::Directory $SDK_DIR/platforms/android-36.1 was not installed."
+            ls -la "$SDK_DIR/platforms" || true
+            exit 1
+          fi
 
       - name: Prepare Firebase config, keystore, and environment
         env:
@@ -133,12 +141,19 @@ jobs:
       - name: Build Debug APK
         run: |
           set -o pipefail
-          if ! gradle :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace --console=plain -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" 2>&1 | tee /tmp/gradle-build.log; then
-            ERROR_SNIPPET="$(grep -A 8 -E 'FAILURE:|What went wrong:|Execution failed|e: ' /tmp/gradle-build.log | head -n 20 | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g')"
+          if ! gradle :app:assembleDebug \
+            --no-daemon \
+            --no-configuration-cache \
+            --max-workers=2 \
+            --stacktrace \
+            --console=plain \
+            -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
+            2>&1 | tee /tmp/gradle-build.log; then
+            ERROR_SNIPPET="$(grep -E 'Execution failed|^[[:space:]]*> |^e: |Caused by:' /tmp/gradle-build.log | head -n 6 | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g')"
             echo "::error title=Gradle Build Failed::${ERROR_SNIPPET:-See Gradle Build Error Log in Summary}"
             echo "### Gradle Build Error Log" >> "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
-            tail -n 100 /tmp/gradle-build.log >> "$GITHUB_STEP_SUMMARY"
+            tail -n 120 /tmp/gradle-build.log >> "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
