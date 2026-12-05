@@ -16,12 +16,14 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
@@ -97,7 +99,7 @@ import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.DetailScreen
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.LibraryScreen
-import com.example.ui.screens.SettingsBottomSheet
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SourcePickerBottomSheet
 import com.example.ui.screens.VideoPlayerScreen
 import com.example.ui.theme.CineBoardTheme
@@ -120,6 +122,7 @@ private object Routes {
     const val DISCOVER = "discover"
     const val LIBRARY = "library"
     const val CALENDAR = "calendar"
+    const val SETTINGS = "settings"
     const val DETAIL = "detail/{type}/{id}"
     fun detail(type: String, id: String) = "detail/$type/$id"
 }
@@ -300,12 +303,12 @@ private fun MainContent(
             TopLevelTab(Routes.BOARD, strings.navBoard, Icons.Rounded.Home, Icons.Outlined.Home, "nav_board"),
             TopLevelTab(Routes.DISCOVER, strings.navDiscover, Icons.Rounded.Explore, Icons.Outlined.Explore, "nav_discover"),
             TopLevelTab(Routes.LIBRARY, strings.navLibrary, Icons.Rounded.Bookmark, Icons.Outlined.BookmarkBorder, "nav_library"),
-            TopLevelTab(Routes.CALENDAR, strings.navCalendar, Icons.Rounded.CalendarMonth, Icons.Outlined.CalendarMonth, "nav_calendar")
+            TopLevelTab(Routes.CALENDAR, strings.navCalendar, Icons.Rounded.CalendarMonth, Icons.Outlined.CalendarMonth, "nav_calendar"),
+            TopLevelTab(Routes.SETTINGS, strings.navSettings, Icons.Rounded.Settings, Icons.Outlined.Settings, "nav_settings")
         )
     }
     val isTopLevelRoute = tabs.any { it.route == currentRoute }
 
-    var showSettingsSheet by remember { mutableStateOf(false) }
     var showAddonsSheet by remember { mutableStateOf(false) }
     var showSignInDialog by remember { mutableStateOf(false) }
     val isGuest = user == null
@@ -336,10 +339,10 @@ private fun MainContent(
                 NavigationRail(
                     header = {
                         IconButton(
-                            onClick = { showSettingsSheet = true },
+                            onClick = { navigateToTab(Routes.SETTINGS) },
                             modifier = Modifier.padding(top = 8.dp).testTag("rail_settings_button")
                         ) {
-                            Icon(Icons.Rounded.AccountCircle, contentDescription = strings.settingsTitle)
+                            Icon(Icons.Rounded.AccountCircle, contentDescription = strings.navSettings)
                         }
                     }
                 ) {
@@ -371,6 +374,7 @@ private fun MainContent(
                             Routes.DISCOVER -> strings.navDiscover
                             Routes.LIBRARY -> strings.myLibraryTitle
                             Routes.CALENDAR -> strings.calendarTitle
+                            Routes.SETTINGS -> strings.navSettings
                             else -> strings.appName
                         }
                         CenterAlignedTopAppBar(
@@ -395,26 +399,28 @@ private fun MainContent(
                                 }
                             },
                             actions = {
-                                FilledTonalIconButton(
-                                    onClick = { showSettingsSheet = true },
-                                    modifier = Modifier
-                                        .padding(end = 6.dp)
-                                        .testTag("topbar_settings_button")
-                                ) {
-                                    if (user?.photoUrl != null) {
-                                        AsyncImage(
-                                            model = user.photoUrl,
-                                            contentDescription = strings.settingsTitle,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(28.dp)
-                                                .clip(CircleShape)
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Rounded.AccountCircle,
-                                            contentDescription = strings.settingsTitle
-                                        )
+                                if (currentRoute != Routes.SETTINGS) {
+                                    FilledTonalIconButton(
+                                        onClick = { navigateToTab(Routes.SETTINGS) },
+                                        modifier = Modifier
+                                            .padding(end = 6.dp)
+                                            .testTag("topbar_settings_button")
+                                    ) {
+                                        if (user?.photoUrl != null) {
+                                            AsyncImage(
+                                                model = user.photoUrl,
+                                                contentDescription = strings.navSettings,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(28.dp)
+                                                    .clip(CircleShape)
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Rounded.AccountCircle,
+                                                contentDescription = strings.navSettings
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -435,7 +441,13 @@ private fun MainContent(
                                             contentDescription = tab.label
                                         )
                                     },
-                                    label = { Text(tab.label) },
+                                    label = {
+                                        Text(
+                                            text = tab.label,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    },
                                     modifier = Modifier.testTag(tab.testTag)
                                 )
                             }
@@ -525,6 +537,27 @@ private fun MainContent(
                             onExploreClick = { navigateToTab(Routes.DISCOVER) },
                             onOpenSeries = { id ->
                                 navController.navigate(Routes.detail("series", id))
+                            },
+                            modifier = Modifier.padding(innerPadding)
+                        )
+                    }
+
+                    composable(Routes.SETTINGS) {
+                        SettingsScreen(
+                            user = user,
+                            preferences = prefs,
+                            addons = installedAddons,
+                            addonInstallState = addonInstallState,
+                            onInstallAddon = { playerSourceViewModel.installAddon(it) },
+                            onResetAddonInstallState = { playerSourceViewModel.resetAddonInstallState() },
+                            onToggleAddon = { id, enabled -> playerSourceViewModel.toggleAddon(id, enabled) },
+                            onRemoveAddon = { id -> playerSourceViewModel.removeAddon(id) },
+                            onLanguageChange = { settingsViewModel.setLanguage(it) },
+                            onThemeModeChange = { settingsViewModel.setThemeMode(it) },
+                            onDynamicColorChange = { settingsViewModel.setDynamicColor(it) },
+                            onSignIn = { showSignInDialog = true },
+                            onSignOut = {
+                                signOutUser(credentialManager = credentialManager, scope = scope)
                             },
                             modifier = Modifier.padding(innerPadding)
                         )
@@ -636,30 +669,6 @@ private fun MainContent(
                 }
             }
         }
-    }
-
-    if (showSettingsSheet) {
-        SettingsBottomSheet(
-            user = user,
-            preferences = prefs,
-            activeAddonsCount = installedAddons.count { it.enabled },
-            onManageAddons = {
-                showSettingsSheet = false
-                showAddonsSheet = true
-            },
-            onLanguageChange = { settingsViewModel.setLanguage(it) },
-            onThemeModeChange = { settingsViewModel.setThemeMode(it) },
-            onDynamicColorChange = { settingsViewModel.setDynamicColor(it) },
-            onSignIn = {
-                showSettingsSheet = false
-                showSignInDialog = true
-            },
-            onSignOut = {
-                showSettingsSheet = false
-                signOutUser(credentialManager = credentialManager, scope = scope)
-            },
-            onDismiss = { showSettingsSheet = false }
-        )
     }
 
     if (showAddonsSheet) {

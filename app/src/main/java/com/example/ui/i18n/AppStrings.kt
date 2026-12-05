@@ -31,6 +31,7 @@ data class AppStrings(
     val navDiscover: String,
     val navLibrary: String,
     val navCalendar: String,
+    val navSettings: String,
 
     val spotlightBadge: String,
     val continueWatching: String,
@@ -89,6 +90,9 @@ data class AppStrings(
     val noEpisodesAvailable: String,
 
     val settingsTitle: String,
+    val accountSectionTitle: String,
+    val preferencesSectionTitle: String,
+    val playbackStorageSectionTitle: String,
     val signedInAs: String,
     val cloudSyncActive: String,
     val languageLabel: String,
@@ -212,6 +216,7 @@ val ArabicStrings = AppStrings(
     navDiscover = "استكشف",
     navLibrary = "مكتبتي",
     navCalendar = "التقويم",
+    navSettings = "الإعدادات",
 
     spotlightBadge = "الأبرز الآن",
     continueWatching = "أكمل المشاهدة",
@@ -270,6 +275,9 @@ val ArabicStrings = AppStrings(
     noEpisodesAvailable = "لا توجد تفاصيل حلقات متاحة بعد.",
 
     settingsTitle = "الإعدادات والحساب",
+    accountSectionTitle = "الحساب والمزامنة",
+    preferencesSectionTitle = "تفضيلات التطبيق",
+    playbackStorageSectionTitle = "التشغيل والتخزين المحلي",
     signedInAs = "مسجل الدخول باسم",
     cloudSyncActive = "المزامنة السحابية مفعلة عبر Firestore",
     languageLabel = "لغة التطبيق",
@@ -400,6 +408,7 @@ val EnglishStrings = AppStrings(
     navDiscover = "Discover",
     navLibrary = "Library",
     navCalendar = "Calendar",
+    navSettings = "Settings",
 
     spotlightBadge = "Spotlight",
     continueWatching = "Continue Watching",
@@ -458,6 +467,9 @@ val EnglishStrings = AppStrings(
     noEpisodesAvailable = "No episode list available yet.",
 
     settingsTitle = "Settings & Account",
+    accountSectionTitle = "Account & Sync",
+    preferencesSectionTitle = "App Preferences",
+    playbackStorageSectionTitle = "Playback & Local Storage",
     signedInAs = "Signed in as",
     cloudSyncActive = "Cloud sync active via Firestore",
     languageLabel = "Language",
