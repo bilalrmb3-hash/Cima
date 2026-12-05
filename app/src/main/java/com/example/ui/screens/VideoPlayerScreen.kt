@@ -92,6 +92,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -103,11 +104,13 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import com.example.data.addons.ActivePlaybackSession
 import com.example.data.addons.PlayableStream
 import com.example.data.addons.SubtitleTrackItem
@@ -173,6 +176,11 @@ fun VideoPlayerScreen(
             parameters = buildUponParameters()
                 .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
                 .setMaxVideoBitrate(Int.MAX_VALUE)
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                .setExceedAudioConstraintsIfNecessary(true)
+                .setAllowAudioMixedMimeTypeAdaptiveness(true)
+                .setAllowAudioMixedSampleRateAdaptiveness(true)
+                .setAllowAudioMixedChannelCountAdaptiveness(true)
                 .build()
         }
     }
@@ -190,12 +198,22 @@ fun VideoPlayerScreen(
         }
         val dataSourceFactory = DefaultDataSource.Factory(context, okHttpFactory)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+        val renderersFactory = NextRenderersFactory(context)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        val audioAttributes = AudioAttributes.Builder()
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .setUsage(C.USAGE_MEDIA)
+            .build()
 
         ExoPlayer.Builder(context)
+            .setRenderersFactory(renderersFactory)
             .setMediaSourceFactory(mediaSourceFactory)
             .setTrackSelector(trackSelector)
+            .setAudioAttributes(audioAttributes, true)
+            .setHandleAudioBecomingNoisy(true)
             .build()
             .apply {
+                volume = 1f
                 playWhenReady = true
             }
     }
@@ -775,7 +793,7 @@ fun VideoPlayerScreen(
                                 onClick = { activeDialog = ActivePlayerDialog.SUBTITLES },
                                 testTag = "player_subtitles_button"
                             )
-                            if (audioOptions.size > 1) {
+                            if (audioOptions.isNotEmpty()) {
                                 PlayerControlPill(
                                     icon = Icons.Rounded.Audiotrack,
                                     label = strings.audioLabel,
