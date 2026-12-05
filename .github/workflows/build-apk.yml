@@ -18,10 +18,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
@@ -29,27 +29,26 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: |
-            platform-tools
-            platforms;android-36
-            platforms;android-36.1
-            build-tools;36.0.0
+          packages: 'platform-tools'
 
-      - name: Verify Android 36.1 SDK & licenses
+      - name: Ensure Android 36 SDK & licenses
         run: |
+          set -o pipefail
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
           SDKMGR="$(command -v sdkmanager || find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
           if [ -n "$SDKMGR" ]; then
             (yes || true) | "$SDKMGR" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
-            if [ ! -d "$SDK_DIR/platforms/android-36.1" ]; then
-              (yes || true) | "$SDKMGR" --sdk_root="$SDK_DIR" --update || true
-              (yes || true) | "$SDKMGR" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-36" "platforms;android-36.1" "build-tools;36.0.0"
+            if [ ! -d "$SDK_DIR/platforms/android-36" ] || [ ! -d "$SDK_DIR/build-tools/36.0.0" ]; then
+              if ! (yes || true) | "$SDKMGR" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-36" "build-tools;36.0.0" 2>&1 | tee /tmp/sdk-install.log; then
+                echo "::error title=Android SDK Setup Failed::$(tail -n 10 /tmp/sdk-install.log | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g')"
+                exit 1
+              fi
             fi
           fi
-          if [ ! -d "$SDK_DIR/platforms/android-36.1" ]; then
-            echo "::error title=Missing Android 36.1 SDK::Directory $SDK_DIR/platforms/android-36.1 was not installed."
+          if [ ! -d "$SDK_DIR/platforms/android-36" ]; then
+            echo "::error title=Missing Android 36 SDK::Directory $SDK_DIR/platforms/android-36 was not installed."
             ls -la "$SDK_DIR/platforms" || true
             exit 1
           fi
@@ -120,7 +119,7 @@ jobs:
 
           if [ ! -s debug.keystore ]; then
             if [ -s debug.keystore.base64 ]; then
-              base64 -d debug.keystore.base64 > debug.keystore
+              tr -d '\r\n[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
             else
               keytool -genkeypair -noprompt -keystore debug.keystore \
                 -storepass android -alias androiddebugkey -keypass android \
@@ -149,17 +148,20 @@ jobs:
             --console=plain \
             -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
             2>&1 | tee /tmp/gradle-build.log; then
-            ERROR_SNIPPET="$(grep -E 'Execution failed|^[[:space:]]*> |^e: |Caused by:' /tmp/gradle-build.log | head -n 6 | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g')"
+            ERROR_SNIPPET="$(grep -A 12 -m 1 'FAILURE: Build failed with an exception.' /tmp/gradle-build.log | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g')"
+            if [ -z "$ERROR_SNIPPET" ]; then
+              ERROR_SNIPPET="$(grep -E 'Execution failed|^e: |Caused by:' /tmp/gradle-build.log | head -n 6 | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g')"
+            fi
             echo "::error title=Gradle Build Failed::${ERROR_SNIPPET:-See Gradle Build Error Log in Summary}"
             echo "### Gradle Build Error Log" >> "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
-            tail -n 120 /tmp/gradle-build.log >> "$GITHUB_STEP_SUMMARY"
+            tail -n 150 /tmp/gradle-build.log >> "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
 
       - name: Upload Debug APK artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v4
         with:
           name: CineBoard-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk

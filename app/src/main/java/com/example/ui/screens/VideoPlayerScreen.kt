@@ -171,7 +171,7 @@ fun VideoPlayerScreen(
     var hasRestoredBookmark by remember(session) { mutableStateOf(false) }
     var hasMarkedCompletedThisSession by remember(session) { mutableStateOf(false) }
 
-    val trackSelector = remember {
+    val trackSelector = remember(session) {
         DefaultTrackSelector(context).apply {
             parameters = buildUponParameters()
                 .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
