@@ -179,6 +179,11 @@ data class AppStrings(
     val switchStreamTitle: String,
     val autoArabicSubsActiveFormat: String,
     val autoSubtitlesReadyHint: String,
+    val preferredQualityLabel: String,
+    val preferredQualityHighest: String,
+    val qualityFilterAll: String,
+    val streamQualitySectionTitle: String,
+    val adaptiveQualitySectionTitle: String,
 
     val genreMap: Map<String, String>
 ) {
@@ -367,6 +372,11 @@ val ArabicStrings = AppStrings(
     switchStreamTitle = "تبديل مصدر البث",
     autoArabicSubsActiveFormat = "ترجمة عربية تلقائية متاحة (%d)",
     autoSubtitlesReadyHint = "الترجمة التلقائية مفعّلة (OpenSubtitles v3)",
+    preferredQualityLabel = "جودة التشغيل الافتراضية (720p فأعلى)",
+    preferredQualityHighest = "الأعلى",
+    qualityFilterAll = "الكل",
+    streamQualitySectionTitle = "خيارات الجودة المتاحة (720p - الأعلى)",
+    adaptiveQualitySectionTitle = "دقة البث المباشر",
 
     genreMap = mapOf(
         "Action" to "أكشن",
@@ -562,6 +572,11 @@ val EnglishStrings = AppStrings(
     switchStreamTitle = "Switch Stream Source",
     autoArabicSubsActiveFormat = "Auto Arabic subtitles ready (%d)",
     autoSubtitlesReadyHint = "Automatic subtitles active (OpenSubtitles v3)",
+    preferredQualityLabel = "Default Streaming Quality (720p+)",
+    preferredQualityHighest = "Highest",
+    qualityFilterAll = "All",
+    streamQualitySectionTitle = "Available Quality Tiers (720p - Highest)",
+    adaptiveQualitySectionTitle = "Adaptive Stream Tracks",
 
     genreMap = emptyMap()
 )

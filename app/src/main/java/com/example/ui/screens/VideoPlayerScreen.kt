@@ -118,10 +118,14 @@ import com.example.data.addons.ActivePlaybackSession
 import com.example.data.addons.CachedSubtitleTrack
 import com.example.data.addons.PlayableStream
 import com.example.data.addons.SubtitleCacheHelper
+import com.example.data.addons.extractStreamQualityTiers
+import com.example.data.addons.formatQualityLabel
+import com.example.data.addons.formatQualityShortBadge
 import com.example.data.addons.isArabicLanguageCode
 import com.example.data.addons.isEnglishLanguageCode
 import com.example.data.player.PlaybackBookmark
 import com.example.data.player.formatDurationMs
+import com.example.data.preferences.PreferredQuality
 import com.example.ui.i18n.LocalStrings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -137,6 +141,7 @@ private enum class ActivePlayerDialog {
 fun VideoPlayerScreen(
     session: ActivePlaybackSession,
     initialBookmark: PlaybackBookmark?,
+    preferredQuality: PreferredQuality = PreferredQuality.AUTO_HIGHEST,
     onBack: () -> Unit,
     onSavePosition: (positionMs: Long, durationMs: Long) -> Unit,
     onSwitchStream: (PlayableStream, Long) -> Unit,
@@ -168,7 +173,7 @@ fun VideoPlayerScreen(
     var qualityOptions by remember { mutableStateOf<List<VideoQualityOption>>(emptyList()) }
     var subtitleOptions by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
     var audioOptions by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
-    var isAutoQuality by remember { mutableStateOf(true) }
+    var isAutoQuality by remember(session) { mutableStateOf(preferredQuality == PreferredQuality.AUTO_HIGHEST) }
     var isSubtitlesOff by remember { mutableStateOf(false) }
     var hasUserToggledSubtitle by remember(session) { mutableStateOf(false) }
 
@@ -178,11 +183,20 @@ fun VideoPlayerScreen(
     }
     var hasRestoredBookmark by remember(session) { mutableStateOf(false) }
     var hasMarkedCompletedThisSession by remember(session) { mutableStateOf(false) }
+    val streamTierOptions = remember(session.availableStreams) {
+        extractStreamQualityTiers(session.availableStreams)
+    }
 
-    val trackSelector = remember(session) {
+    val trackSelector = remember(session, preferredQuality) {
+        val (maxWidth, maxHeight) = when (preferredQuality) {
+            PreferredQuality.Q_720 -> 1280 to 720
+            PreferredQuality.Q_1080 -> 1920 to 1080
+            PreferredQuality.Q_1440 -> 2560 to 1440
+            PreferredQuality.Q_2160, PreferredQuality.AUTO_HIGHEST -> Int.MAX_VALUE to Int.MAX_VALUE
+        }
         DefaultTrackSelector(context).apply {
             parameters = buildUponParameters()
-                .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+                .setMaxVideoSize(maxWidth, maxHeight)
                 .setMaxVideoBitrate(Int.MAX_VALUE)
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
                 .setPreferredAudioLanguages("ar", "ara", "arb", "en", "eng", "und")
@@ -863,11 +877,13 @@ fun VideoPlayerScreen(
                                 onClick = { activeDialog = ActivePlayerDialog.SOURCES },
                                 testTag = "player_sources_button"
                             )
+                            val activeQualityBadge = qualityOptions.firstOrNull { it.isSelected }
+                                ?.let { formatQualityShortBadge(it.height) }
+                                ?.takeIf { it.isNotBlank() }
+                                ?: formatQualityShortBadge(session.stream.qualityScore).takeIf { it.isNotBlank() }
                             PlayerControlPill(
                                 icon = Icons.Rounded.HighQuality,
-                                label = if (isAutoQuality) strings.qualityLabel else {
-                                    qualityOptions.firstOrNull { it.isSelected }?.let { "${it.height}p" } ?: strings.qualityLabel
-                                },
+                                label = activeQualityBadge ?: strings.qualityLabel,
                                 onClick = { activeDialog = ActivePlayerDialog.QUALITY },
                                 testTag = "player_quality_button"
                             )
@@ -919,6 +935,9 @@ fun VideoPlayerScreen(
         ActivePlayerDialog.QUALITY -> {
             QualityPickerDialog(
                 options = qualityOptions,
+                streamTierOptions = streamTierOptions,
+                activeStreamId = session.stream.id,
+                activeStreamQualityScore = session.stream.qualityScore,
                 isAuto = isAutoQuality,
                 onSelectAuto = {
                     isAutoQuality = true
@@ -932,9 +951,19 @@ fun VideoPlayerScreen(
                 onSelectOption = { option ->
                     isAutoQuality = false
                     exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                        .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
                         .setOverrideForType(TrackSelectionOverride(option.trackGroup, listOf(option.trackIndex)))
                         .build()
                     activeDialog = ActivePlayerDialog.NONE
+                },
+                onSelectStreamTier = { selected ->
+                    val pos = exoPlayer.currentPosition
+                    val dur = exoPlayer.duration.coerceAtLeast(0L)
+                    if (pos >= 3_000L) onSavePosition(pos, dur)
+                    activeDialog = ActivePlayerDialog.NONE
+                    if (selected.id != session.stream.id) {
+                        onSwitchStream(selected, pos)
+                    }
                 },
                 onDismiss = { activeDialog = ActivePlayerDialog.NONE }
             )
@@ -1074,7 +1103,7 @@ private fun parseTracks(tracks: Tracks): ParsedTrackGroups {
                         videoList.add(
                             VideoQualityOption(
                                 id = "v_${groupIdx}_$i",
-                                label = "${format.height}p$kbps",
+                                label = "${formatQualityLabel(format.height)}$kbps",
                                 height = format.height,
                                 bitrate = format.bitrate,
                                 trackGroup = trackGroup,
@@ -1124,10 +1153,15 @@ private fun parseTracks(tracks: Tracks): ParsedTrackGroups {
 
     val sortedVideo = videoList
         .sortedWith(compareByDescending<VideoQualityOption> { it.height }.thenByDescending { it.bitrate })
-        .distinctBy { "${it.height}_${it.bitrate}" }
+        .distinctBy { it.height }
+    val highQualityOrFallback = if (sortedVideo.any { it.height >= 720 }) {
+        sortedVideo.filter { it.height >= 720 }
+    } else {
+        sortedVideo
+    }
 
     return ParsedTrackGroups(
-        videoOptions = sortedVideo,
+        videoOptions = highQualityOrFallback,
         audioOptions = audioRanked.sortedBy { it.first }.map { it.second },
         subtitleOptions = subRanked.sortedBy { it.first }.map { it.second }
     )

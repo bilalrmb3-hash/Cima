@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +45,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,6 +76,7 @@ import com.example.data.addons.InstalledAddon
 import com.example.data.addons.PlayableStream
 import com.example.data.addons.PlaybackTarget
 import com.example.data.addons.SubtitleTrackItem
+import com.example.data.addons.formatQualityShortBadge
 import com.example.data.addons.isArabicLanguageCode
 import com.example.data.player.PlaybackBookmark
 import com.example.data.player.formatDurationMs
@@ -378,6 +381,18 @@ fun SourcePickerBottomSheet(
                     is UiState.Success -> {
                         val streams = streamFetchState.data.streams
                         val playableStreams = streams.filter { it.isDirectlyPlayable }
+                        val availableQualityTiers = remember(streams) {
+                            streams.map { it.qualityScore }
+                                .filter { it >= 720 }
+                                .distinct()
+                                .sorted()
+                        }
+                        var selectedQualityFilter by remember(streams) { mutableStateOf<Int?>(null) }
+                        val visibleStreams = remember(streams, selectedQualityFilter) {
+                            val filter = selectedQualityFilter
+                            if (filter == null) streams else streams.filter { it.qualityScore == filter }
+                        }
+
                         if (streams.isEmpty()) {
                             Card(
                                 shape = RoundedCornerShape(16.dp),
@@ -394,13 +409,43 @@ fun SourcePickerBottomSheet(
                                 )
                             }
                         } else {
+                            if (availableQualityTiers.size > 1) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = selectedQualityFilter == null,
+                                        onClick = { selectedQualityFilter = null },
+                                        label = { Text(strings.qualityFilterAll) },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("source_quality_filter_all")
+                                    )
+                                    availableQualityTiers.forEach { score ->
+                                        val badge = formatQualityShortBadge(score)
+                                        FilterChip(
+                                            selected = selectedQualityFilter == score,
+                                            onClick = {
+                                                selectedQualityFilter = if (selectedQualityFilter == score) null else score
+                                            },
+                                            label = { Text(badge) },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("source_quality_filter_$score")
+                                        )
+                                    }
+                                }
+                            }
                             LazyColumn(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(max = 260.dp)
                             ) {
-                                items(streams, key = { it.id }) { stream ->
+                                items(visibleStreams, key = { it.id }) { stream ->
                                     StreamOptionCard(
                                         stream = stream,
                                         onClick = {
@@ -701,7 +746,7 @@ private fun StreamOptionCard(
                                 )
                                 Spacer(Modifier.width(3.dp))
                                 Text(
-                                    text = if (stream.qualityScore >= 2160) "4K" else "${stream.qualityScore}p",
+                                    text = formatQualityShortBadge(stream.qualityScore),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onTertiaryContainer

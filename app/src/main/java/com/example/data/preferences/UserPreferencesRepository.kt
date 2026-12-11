@@ -24,10 +24,19 @@ enum class ThemeMode {
     LIGHT
 }
 
+enum class PreferredQuality(val maxHeight: Int?) {
+    Q_720(720),
+    Q_1080(1080),
+    Q_1440(1440),
+    Q_2160(2160),
+    AUTO_HIGHEST(null)
+}
+
 data class UserPreferences(
     val language: AppLanguage = AppLanguage.AR,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val dynamicColor: Boolean = true
+    val dynamicColor: Boolean = true,
+    val preferredQuality: PreferredQuality = PreferredQuality.AUTO_HIGHEST
 )
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "cineboard_prefs")
@@ -38,6 +47,7 @@ class UserPreferencesRepository(private val context: Context) {
         val LANGUAGE = stringPreferencesKey("language")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val PREFERRED_QUALITY = stringPreferencesKey("preferred_quality")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data
@@ -57,10 +67,15 @@ class UserPreferencesRepository(private val context: Context) {
 
             val dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true
 
+            val qualityRaw = prefs[Keys.PREFERRED_QUALITY] ?: PreferredQuality.AUTO_HIGHEST.name
+            val preferredQuality = PreferredQuality.entries.firstOrNull { it.name == qualityRaw }
+                ?: PreferredQuality.AUTO_HIGHEST
+
             UserPreferences(
                 language = language,
                 themeMode = themeMode,
-                dynamicColor = dynamicColor
+                dynamicColor = dynamicColor,
+                preferredQuality = preferredQuality
             )
         }
 
@@ -79,6 +94,12 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setDynamicColor(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.DYNAMIC_COLOR] = enabled
+        }
+    }
+
+    suspend fun setPreferredQuality(quality: PreferredQuality) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.PREFERRED_QUALITY] = quality.name
         }
     }
 }

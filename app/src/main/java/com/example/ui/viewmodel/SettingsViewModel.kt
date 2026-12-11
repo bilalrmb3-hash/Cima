@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.preferences.AppLanguage
+import com.example.data.preferences.PreferredQuality
 import com.example.data.preferences.ThemeMode
 import com.example.data.preferences.UserPreferences
 import com.example.data.preferences.UserPreferencesRepository
@@ -42,6 +43,12 @@ class SettingsViewModel(
     fun setDynamicColor(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setDynamicColor(enabled)
+        }
+    }
+
+    fun setPreferredQuality(quality: PreferredQuality) {
+        viewModelScope.launch {
+            preferencesRepository.setPreferredQuality(quality)
         }
     }
 }

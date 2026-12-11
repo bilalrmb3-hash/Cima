@@ -422,19 +422,6 @@ class StremioAddonRepository(
         }
     }
 
-    private fun detectQualityScore(text: String): Int {
-        val lower = text.lowercase()
-        return when {
-            "2160p" in lower || "4k" in lower || "uhd" in lower -> 2160
-            "1440p" in lower || "2k" in lower -> 1440
-            "1080p" in lower || "fhd" in lower -> 1080
-            "720p" in lower || "hd" in lower -> 720
-            "480p" in lower || "sd" in lower -> 480
-            "360p" in lower -> 360
-            else -> 500
-        }
-    }
-
     private fun detectLanguageScore(text: String): Int {
         val lower = text.lowercase()
         val hasArabic = Regex("""\b(ar|ara|arabic)\b""").containsMatchIn(lower) ||

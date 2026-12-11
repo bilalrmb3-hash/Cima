@@ -5,6 +5,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,6 +37,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,12 +66,14 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.addons.InstalledAddon
 import com.example.data.preferences.AppLanguage
+import com.example.data.preferences.PreferredQuality
 import com.example.data.preferences.ThemeMode
 import com.example.data.preferences.UserPreferences
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.viewmodel.AddonInstallState
 import com.google.firebase.auth.FirebaseUser
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     user: FirebaseUser?,
@@ -82,6 +87,7 @@ fun SettingsScreen(
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
+    onPreferredQualityChange: (PreferredQuality) -> Unit,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
@@ -396,6 +402,36 @@ fun SettingsScreen(
                                     onCheckedChange = onDynamicColorChange,
                                     modifier = Modifier.testTag("settings_dynamic_color_switch")
                                 )
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = strings.preferredQualityLabel,
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            val qualityChoices = listOf(
+                                PreferredQuality.Q_720 to "720p",
+                                PreferredQuality.Q_1080 to "1080p",
+                                PreferredQuality.Q_1440 to "2K (1440p)",
+                                PreferredQuality.Q_2160 to "4K (2160p)",
+                                PreferredQuality.AUTO_HIGHEST to strings.preferredQualityHighest
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                qualityChoices.forEach { (quality, label) ->
+                                    FilterChip(
+                                        selected = preferences.preferredQuality == quality,
+                                        onClick = { onPreferredQualityChange(quality) },
+                                        label = { Text(label) },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("settings_quality_${quality.name.lowercase()}")
+                                    )
+                                }
                             }
                         }
                     }

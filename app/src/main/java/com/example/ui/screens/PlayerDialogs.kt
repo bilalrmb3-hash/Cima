@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.TrackGroup
 import com.example.data.addons.PlayableStream
+import com.example.data.addons.StreamQualityTierOption
 import com.example.ui.i18n.LocalStrings
 
 data class VideoQualityOption(
@@ -55,33 +56,76 @@ data class MediaTrackOption(
 @Composable
 fun QualityPickerDialog(
     options: List<VideoQualityOption>,
+    streamTierOptions: List<StreamQualityTierOption> = emptyList(),
+    activeStreamId: String = "",
+    activeStreamQualityScore: Int = 0,
     isAuto: Boolean,
     onSelectAuto: () -> Unit,
     onSelectOption: (VideoQualityOption) -> Unit,
+    onSelectStreamTier: (PlayableStream) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val strings = LocalStrings.current
+    val showAdaptiveSection = options.size > 1 || streamTierOptions.size <= 1
+    val showStreamTiersSection = streamTierOptions.size > 1 || (options.isEmpty() && streamTierOptions.isNotEmpty())
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(strings.qualityLabel) },
         text = {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.heightIn(max = 280.dp)
+                modifier = Modifier.heightIn(max = 320.dp)
             ) {
                 item(key = "auto") {
                     TrackOptionRow(
                         label = strings.autoHighestQuality,
-                        selected = isAuto,
+                        selected = isAuto && options.size > 1,
                         onClick = onSelectAuto
                     )
                 }
-                items(options, key = { it.id }) { option ->
-                    TrackOptionRow(
-                        label = option.label,
-                        selected = !isAuto && option.isSelected,
-                        onClick = { onSelectOption(option) }
-                    )
+
+                if (showAdaptiveSection && options.isNotEmpty()) {
+                    if (showStreamTiersSection) {
+                        item(key = "header_adaptive") {
+                            Text(
+                                text = strings.adaptiveQualitySectionTitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
+                            )
+                        }
+                    }
+                    items(options, key = { it.id }) { option ->
+                        TrackOptionRow(
+                            label = option.label,
+                            selected = !isAuto && option.isSelected,
+                            onClick = { onSelectOption(option) }
+                        )
+                    }
+                }
+
+                if (showStreamTiersSection) {
+                    item(key = "header_stream_tiers") {
+                        Text(
+                            text = strings.streamQualitySectionTitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+                        )
+                    }
+                    items(streamTierOptions, key = { "tier_${it.qualityScore}" }) { tier ->
+                        val isCurrentTier = tier.bestStream.id == activeStreamId ||
+                            (activeStreamQualityScore >= 720 && tier.qualityScore == activeStreamQualityScore)
+                        TrackOptionRow(
+                            label = tier.label,
+                            subtitle = "${tier.bestStream.addonName} • ${tier.bestStream.title}",
+                            selected = isCurrentTier,
+                            onClick = { onSelectStreamTier(tier.bestStream) }
+                        )
+                    }
                 }
             }
         },

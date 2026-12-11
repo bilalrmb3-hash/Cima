@@ -11,6 +11,7 @@ import com.example.data.addons.PlaybackTarget
 import com.example.data.addons.StreamSourceType
 import com.example.data.addons.StremioAddonRepository
 import com.example.data.addons.SubtitleTrackItem
+import com.example.data.addons.selectPreferredPlayableStream
 import com.example.data.player.LocalPlaybackStore
 import com.example.data.player.PlaybackBookmark
 import kotlinx.coroutines.Job
@@ -73,7 +74,7 @@ class PlayerSourceViewModel(
         }
     }
 
-    fun onPlayRequested(target: PlaybackTarget) {
+    fun onPlayRequested(target: PlaybackTarget, preferredMaxHeight: Int? = null) {
         fetchJob?.cancel()
         fetchJob = viewModelScope.launch {
             addonRepository.ensureDefaultSubtitlesAddonSeeded()
@@ -100,7 +101,7 @@ class PlayerSourceViewModel(
             _streamFetchState.value = UiState.Success(result)
 
             val playableStreams = result.streams.filter { it.isDirectlyPlayable }
-            val bestStream = playableStreams.firstOrNull()
+            val bestStream = selectPreferredPlayableStream(playableStreams, preferredMaxHeight)
 
             if (_autoPlayTarget.value?.playbackKey == target.playbackKey) {
                 _autoPlayTarget.value = null
@@ -258,13 +259,13 @@ class PlayerSourceViewModel(
         _activeSession.value = null
     }
 
-    fun switchToNextEpisode(currentTarget: PlaybackTarget) {
+    fun switchToNextEpisode(currentTarget: PlaybackTarget, preferredMaxHeight: Int? = null) {
         val nextStreamId = currentTarget.nextEpisodeStreamId ?: return
         val nextPlaybackKey = currentTarget.nextEpisodePlaybackKey ?: return
         val nextTitle = currentTarget.nextEpisodeTitle ?: currentTarget.title
         _activeSession.value = null
         onPlayRequested(
-            PlaybackTarget(
+            target = PlaybackTarget(
                 playbackKey = nextPlaybackKey,
                 mediaId = currentTarget.mediaId,
                 mediaType = currentTarget.mediaType,
@@ -272,7 +273,8 @@ class PlayerSourceViewModel(
                 title = currentTarget.title,
                 subtitle = currentTarget.nextEpisodeSubtitle ?: nextTitle,
                 poster = currentTarget.poster
-            )
+            ),
+            preferredMaxHeight = preferredMaxHeight
         )
     }
 

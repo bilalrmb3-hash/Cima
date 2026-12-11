@@ -555,6 +555,7 @@ private fun MainContent(
                             onLanguageChange = { settingsViewModel.setLanguage(it) },
                             onThemeModeChange = { settingsViewModel.setThemeMode(it) },
                             onDynamicColorChange = { settingsViewModel.setDynamicColor(it) },
+                            onPreferredQualityChange = { settingsViewModel.setPreferredQuality(it) },
                             onSignIn = { showSignInDialog = true },
                             onSignOut = {
                                 signOutUser(credentialManager = credentialManager, scope = scope)
@@ -591,7 +592,7 @@ private fun MainContent(
                             onRetry = { catalogViewModel.loadDetails(type, id, forceRefresh = true) },
                             onPlayMovie = { details ->
                                 playerSourceViewModel.onPlayRequested(
-                                    PlaybackTarget(
+                                    target = PlaybackTarget(
                                         playbackKey = details.id,
                                         mediaId = details.id,
                                         mediaType = "movie",
@@ -599,7 +600,8 @@ private fun MainContent(
                                         title = details.name,
                                         subtitle = details.releaseInfo,
                                         poster = details.poster
-                                    )
+                                    ),
+                                    preferredMaxHeight = prefs.preferredQuality.maxHeight
                                 )
                             },
                             onPlayEpisode = { details, episode ->
@@ -612,7 +614,7 @@ private fun MainContent(
                                     nextSeason?.let { details.episodesForSeason(it).firstOrNull() }
                                 }
                                 playerSourceViewModel.onPlayRequested(
-                                    PlaybackTarget(
+                                    target = PlaybackTarget(
                                         playbackKey = episode.id,
                                         mediaId = details.id,
                                         mediaType = "series",
@@ -626,7 +628,8 @@ private fun MainContent(
                                         nextEpisodeSubtitle = nextEp?.let {
                                             "${strings.episodeShortFormat.format(it.season, it.episode)} • ${it.title}"
                                         }
-                                    )
+                                    ),
+                                    preferredMaxHeight = prefs.preferredQuality.maxHeight
                                 )
                             },
                             onUpdateStatus = { details, status, inLib ->
@@ -762,6 +765,7 @@ private fun MainContent(
         VideoPlayerScreen(
             session = session,
             initialBookmark = bookmarks[session.target.playbackKey],
+            preferredQuality = prefs.preferredQuality,
             onBack = { playerSourceViewModel.closePlayer() },
             onSavePosition = { pos, dur ->
                 playerSourceViewModel.savePlaybackPosition(
@@ -780,7 +784,10 @@ private fun MainContent(
                 playerSourceViewModel.openSourcePicker(target)
             },
             onNextEpisode = {
-                playerSourceViewModel.switchToNextEpisode(session.target)
+                playerSourceViewModel.switchToNextEpisode(
+                    currentTarget = session.target,
+                    preferredMaxHeight = prefs.preferredQuality.maxHeight
+                )
             },
             onMarkCompleted = {
                 val vm = libraryViewModel

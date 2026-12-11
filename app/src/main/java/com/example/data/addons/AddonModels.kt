@@ -109,3 +109,90 @@ data class ActivePlaybackSession(
     val localSubtitleUri: Uri? = null,
     val initialSeekOverrideMs: Long? = null
 )
+
+fun detectQualityScore(text: String): Int {
+    val lower = text.lowercase()
+    return when {
+        Regex("""\b(2160p?|4k|uhd)\b""").containsMatchIn(lower) -> 2160
+        Regex("""\b(1440p?|2k|qhd)\b""").containsMatchIn(lower) -> 1440
+        Regex("""\b(1080p?|fhd|full\s*hd)\b""").containsMatchIn(lower) -> 1080
+        Regex("""\b(720p?|hd)\b""").containsMatchIn(lower) &&
+            !Regex("""\b(hdcam|hdts|hdr|hdrip)\b""").containsMatchIn(lower) -> 720
+        Regex("""\b(480p?|sd)\b""").containsMatchIn(lower) -> 480
+        Regex("""\b360p?\b""").containsMatchIn(lower) -> 360
+        else -> 500
+    }
+}
+
+fun formatQualityLabel(heightOrScore: Int): String = when {
+    heightOrScore >= 2160 -> "4K • 2160p"
+    heightOrScore >= 1440 -> "2K • 1440p"
+    heightOrScore >= 1080 -> "1080p"
+    heightOrScore >= 720 -> "720p"
+    heightOrScore > 0 -> "${heightOrScore}p"
+    else -> "SD"
+}
+
+fun formatQualityShortBadge(heightOrScore: Int): String = when {
+    heightOrScore >= 2160 -> "4K"
+    heightOrScore >= 1440 -> "2K"
+    heightOrScore >= 1080 -> "1080p"
+    heightOrScore >= 720 -> "720p"
+    heightOrScore > 0 -> "${heightOrScore}p"
+    else -> ""
+}
+
+fun selectPreferredPlayableStream(
+    streams: List<PlayableStream>,
+    maxHeight: Int?
+): PlayableStream? {
+    val playable = streams.filter { it.isDirectlyPlayable }
+    if (playable.isEmpty()) return null
+    if (maxHeight == null) return playable.firstOrNull()
+
+    val nonRegionalPool = playable.filter { it.languageScore >= 0 }.ifEmpty { playable }
+    val withinCap = nonRegionalPool
+        .filter { it.qualityScore in 720..maxHeight }
+        .sortedWith(
+            compareByDescending<PlayableStream> { it.qualityScore }
+                .thenByDescending { it.languageScore }
+        )
+    if (withinCap.isNotEmpty()) return withinCap.first()
+
+    val above720 = nonRegionalPool
+        .filter { it.qualityScore >= 720 }
+        .sortedWith(
+            compareBy<PlayableStream> { it.qualityScore }
+                .thenByDescending { it.languageScore }
+        )
+    if (above720.isNotEmpty()) return above720.first()
+
+    return playable.firstOrNull()
+}
+
+data class StreamQualityTierOption(
+    val qualityScore: Int,
+    val label: String,
+    val bestStream: PlayableStream
+)
+
+fun extractStreamQualityTiers(streams: List<PlayableStream>): List<StreamQualityTierOption> {
+    val playableHigh = streams.filter { it.isDirectlyPlayable && it.qualityScore >= 720 }
+    if (playableHigh.isEmpty()) return emptyList()
+    return playableHigh
+        .groupBy { it.qualityScore }
+        .toSortedMap(compareByDescending { it })
+        .map { (score, group) ->
+            val best = group.sortedWith(
+                compareByDescending<PlayableStream> { it.languageScore }
+                    .thenBy { it.addonName }
+            ).first()
+            StreamQualityTierOption(
+                qualityScore = score,
+                label = formatQualityLabel(score),
+                bestStream = best
+            )
+        }
+}
+
+
